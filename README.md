@@ -1,0 +1,91 @@
+# ![logo](https://raw.githubusercontent.com/azerothcore/azerothcore.github.io/master/images/logo-github.png) AzerothCore
+
+## mod-random-enchants-enhanced
+
+Random enchantments on items a player receives, with support for **up to five enchants per item**.
+
+Based on [azerothcore/mod-random-enchants](https://github.com/azerothcore/mod-random-enchants)
+(itself converted from an original LUA script). Same idea, same enchant table, more slots.
+
+## What this does
+
+Whenever a player receives a weapon or armor piece (quality Common through Legendary) from:
+
+- loot (creatures, chests, containers, ...)
+- a group loot roll
+- a quest reward
+- a profession craft
+
+the module rolls for random enchantments. Each roll only happens if the previous one succeeded,
+so an item can end up with 0 to 5 enchants. The item's quality decides which tier of enchant is
+drawn from the `item_enchantment_random_tiers` table (grey/white items roll low tiers, epics and
+legendaries roll high tiers). The player gets a chat message listing what the item received.
+
+### Differences from the original module
+
+- Up to 5 enchants per item (`RandomEnchants.MaxEnchants`, `EnchantChance1`..`EnchantChance5`).
+- The enchantment slots used are configurable (`RandomEnchants.Slots`).
+- The enchant pool is loaded into memory at startup instead of running an `ORDER BY RAND()`
+  query for every enchant. `.reload config` reloads both the config and the pool.
+- Tier / class / sub-class filtering actually works. The original query's `WHERE` clause was
+  broken by operator precedence, which is why white items could receive tier 4 enchants.
+- Duplicate enchants on one item are avoided. If a tier has nothing usable for an item, lower
+  tiers are tried before giving up.
+- Enchant ids are validated against `SpellItemEnchantment.dbc` at load time.
+- The chat message can list the names of the applied enchants.
+- The SQL file lives in `data/sql/db-world/base/` so AzerothCore's DB updater imports it
+  automatically.
+
+## Enchantment slots
+
+An item has 12 enchantment slots. The core uses them for specific purposes, so the choice of
+slots is a trade-off between "shown in the tooltip" and "safe from being overwritten":
+
+| Slot | Core usage | Notes |
+|-----:|------------|-------|
+| 0 | permanent enchant | Shown in the tooltip. Replaced if the player applies a real enchant. |
+| 1 | temporary enchant | Shown in the tooltip. Replaced by weapon oils, sharpening stones, poisons. |
+| 2-4 | gem sockets | Lost when a gem is socketed. Not recommended. |
+| 5 | socket bonus | Shown in the tooltip. Reset when the item is gemmed. |
+| 6 | prismatic socket | Replaced by a belt buckle / extra socket enchant. |
+| 7-11 | random property | Never touched by the player. Slots already used by an item's random suffix ("of the Bear") are skipped automatically. |
+
+The default is `0,1,5,7,8`: the three slots the original module used, plus two random-property
+slots. Slots 0, 1 and 5 are known to display in the client tooltip. Enchants in slots 6-11 are
+applied by the server (stats show on the character sheet), but whether the 3.3.5 client renders
+them in the item tooltip has not been verified. If you find the tooltip does not show them,
+try `0,1,5,6,2` instead. Item links in chat only ever carry slot 0, regardless of configuration.
+
+## Configuration
+
+See `conf/random_enchants_enhanced.conf.dist`. Every option is prefixed `RandomEnchants.` so an
+existing `random_enchants.conf` from the original module can be reused as a starting point.
+
+| Option | Default | Description |
+|--------|---------|-------------|
+| `Enable` | 1 | Enable the module |
+| `AnnounceOnLogin` / `OnLoginMessage` | 1 | Login message |
+| `OnLoot`, `OnCreate`, `OnQuestReward`, `OnGroupRoll` | 1 | Which item sources roll for enchants |
+| `MaxEnchants` | 5 | Upper limit of enchants per item (1-5) |
+| `EnchantChance1`..`EnchantChance5` | 70, 65, 60, 50, 40 | Percent chance for the Nth enchant, rolled only if the previous one landed |
+| `Slots` | `0,1,5,7,8` | Enchantment slots to fill, in order |
+| `AnnounceEnchants` | 1 | Chat message when an item gets enchanted |
+| `ListEnchantNames` | 1 | Include the enchant names in that message |
+
+## Installation
+
+1. Clone this module into the `modules` directory of your AzerothCore source:
+   `git clone https://github.com/<you>/mod-random-enchants-enhanced.git`
+2. Re-run cmake and build. The `item_enchantment_random_tiers` table is created and filled by
+   the DB updater on the next worldserver start (or import `data/sql/db-world/base/*.sql` by hand).
+3. Copy `conf/random_enchants_enhanced.conf.dist` to your config directory as
+   `random_enchants_enhanced.conf` and adjust as needed.
+
+If you are migrating from the original module, remove it first. Both use the same table and
+the same config keys, and running both would enchant every item twice.
+
+## Credits
+
+- [azerothcore/mod-random-enchants](https://github.com/azerothcore/mod-random-enchants) and the
+  author of the original LUA script.
+- AzerothCore: [repository](https://github.com/azerothcore) - [website](http://azerothcore.org/) - [discord chat community](https://discord.gg/PaqQRkd)

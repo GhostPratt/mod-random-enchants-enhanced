@@ -1,0 +1,124 @@
+[worldserver]
+
+###################################################################################################
+#
+# RANDOM ENCHANTS ENHANCED OPTIONS
+#
+#    RandomEnchants.Enable
+#        Description: Enable or disable the module.
+#        Default:     1 (enabled)
+#
+
+RandomEnchants.Enable = 1
+
+#
+#    RandomEnchants.AnnounceOnLogin
+#        Description: Announce a message on login for this module.
+#        Default:     1
+#
+
+RandomEnchants.AnnounceOnLogin = 1
+
+#
+#    RandomEnchants.OnLoginMessage
+#        Description: Message to display on login (only if AnnounceOnLogin is enabled).
+#        Default:     "This server is running a RandomEnchants Module."
+#
+
+RandomEnchants.OnLoginMessage = "This server is running a RandomEnchants Module."
+
+#
+#    RandomEnchants.OnLoot
+#        Description: Roll for random enchants on items looted from creatures, chests, etc.
+#        Default:     1
+#
+
+RandomEnchants.OnLoot = 1
+
+#
+#    RandomEnchants.OnCreate
+#        Description: Roll for random enchants on items created by professions.
+#        Default:     1
+#
+
+RandomEnchants.OnCreate = 1
+
+#
+#    RandomEnchants.OnQuestReward
+#        Description: Roll for random enchants on quest reward items.
+#        Default:     1
+#
+
+RandomEnchants.OnQuestReward = 1
+
+#
+#    RandomEnchants.OnGroupRoll
+#        Description: Roll for random enchants on items won through group loot rolls.
+#        Default:     1
+#
+
+RandomEnchants.OnGroupRoll = 1
+
+#
+#    RandomEnchants.MaxEnchants
+#        Description: Maximum number of random enchants a single item can receive (1-5).
+#                     Cannot exceed the number of slots listed in RandomEnchants.Slots.
+#        Default:     5
+#
+
+RandomEnchants.MaxEnchants = 5
+
+#
+#    RandomEnchants.EnchantChance1
+#    RandomEnchants.EnchantChance2
+#    RandomEnchants.EnchantChance3
+#    RandomEnchants.EnchantChance4
+#    RandomEnchants.EnchantChance5
+#        Description: Probability (percentage, 0-100) for the Nth enchant to be applied.
+#                     Each roll is only made if the previous enchant was applied, so the
+#                     overall chance of N enchants is the product of the first N values.
+#        Default:     70.0, 65.0, 60.0, 50.0, 40.0
+#
+
+RandomEnchants.EnchantChance1 = 70.0
+RandomEnchants.EnchantChance2 = 65.0
+RandomEnchants.EnchantChance3 = 60.0
+RandomEnchants.EnchantChance4 = 50.0
+RandomEnchants.EnchantChance5 = 40.0
+
+#
+#    RandomEnchants.Slots
+#        Description: Comma separated list of item enchantment slots, in the order they are
+#                     filled. The first enchant goes into the first slot, and so on.
+#                     Slot indices (from the core's EnchantmentSlot enum):
+#                         0  = permanent enchant   (shown in tooltip, replaced by a real enchant)
+#                         1  = temporary enchant   (shown in tooltip, replaced by oils/stones/poisons)
+#                         2-4 = gem sockets        (lost when the player sockets a gem, NOT recommended)
+#                         5  = socket bonus        (shown in tooltip, reset when the item is gemmed)
+#                         6  = prismatic socket    (replaced by a belt buckle / extra socket)
+#                         7-11 = random property   (never touched by players; slots already used
+#                                by an item's random suffix are skipped automatically)
+#        Default:     "0,1,5,7,8"
+#
+
+RandomEnchants.Slots = "0,1,5,7,8"
+
+#
+#    RandomEnchants.AnnounceEnchants
+#        Description: Tell the player in chat when an item received random enchants.
+#        Default:     1
+#
+
+RandomEnchants.AnnounceEnchants = 1
+
+#
+#    RandomEnchants.ListEnchantNames
+#        Description: Also list the name of every enchant that was applied (only if
+#                     AnnounceEnchants is enabled).
+#        Default:     1
+#
+
+RandomEnchants.ListEnchantNames = 1
+
+#
+###################################################################################################
