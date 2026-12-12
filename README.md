@@ -15,6 +15,7 @@ Whenever a player receives a weapon or armor piece (quality Common through Legen
 - a group loot roll
 - a quest reward
 - a profession craft
+- a vendor purchase (off by default; makes every vendor purchase non-refundable, see below)
 
 the module rolls for random enchantments. Each roll only happens if the previous one succeeded,
 so an item can end up with 0 to 5 enchants. The item's quality decides which tier of enchant is
@@ -66,11 +67,22 @@ existing `random_enchants.conf` from the original module can be reused as a star
 | `Enable` | 1 | Enable the module |
 | `AnnounceOnLogin` / `OnLoginMessage` | 1 | Login message |
 | `OnLoot`, `OnCreate`, `OnQuestReward`, `OnGroupRoll` | 1 | Which item sources roll for enchants |
+| `OnVendorPurchase` | 0 | Roll on weapons and armor bought from vendors (any currency). Makes every vendor purchase non-refundable |
 | `MaxEnchants` | 5 | Upper limit of enchants per item (1-5) |
 | `EnchantChance1`..`EnchantChance5` | 70, 65, 60, 50, 40 | Percent chance for the Nth enchant, rolled only if the previous one landed |
 | `Slots` | `0,1,5,7,8` | Enchantment slots to fill, in order |
 | `AnnounceEnchants` | 1 | Chat message when an item gets enchanted |
 | `ListEnchantNames` | 1 | Include the enchant names in that message |
+
+### Vendor purchases
+
+While `OnVendorPurchase` is on, nothing bought from a vendor can be refunded. That covers every
+purchase, not only gear: heirlooms, mounts and pets bought with emblems, honor or arena points
+too. Otherwise a player could buy an item, refund it when it rolled badly and buy it again,
+which would make rerolls free. The refund is removed before the roll, whether or not an enchant
+lands. Items bought for gold alone are never refundable in the core anyway.
+
+Buyback never rolls. Bots that buy from vendors roll the same way as players.
 
 ## Installation
 

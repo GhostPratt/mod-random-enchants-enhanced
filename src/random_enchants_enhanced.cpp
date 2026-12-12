@@ -121,6 +121,7 @@ namespace RandomEnchantsEnhanced
         cfg.onCreate        = sConfigMgr->GetOption<bool>("RandomEnchants.OnCreate", true);
         cfg.onQuestReward   = sConfigMgr->GetOption<bool>("RandomEnchants.OnQuestReward", true);
         cfg.onGroupRoll     = sConfigMgr->GetOption<bool>("RandomEnchants.OnGroupRoll", true);
+        cfg.onVendorPurchase = sConfigMgr->GetOption<bool>("RandomEnchants.OnVendorPurchase", false);
         cfg.announceEnchants = sConfigMgr->GetOption<bool>("RandomEnchants.AnnounceEnchants", true);
         cfg.listEnchantNames = sConfigMgr->GetOption<bool>("RandomEnchants.ListEnchantNames", true);
 
@@ -433,7 +434,8 @@ public:
         PLAYERHOOK_ON_LOOT_ITEM,
         PLAYERHOOK_ON_CREATE_ITEM,
         PLAYERHOOK_ON_QUEST_REWARD_ITEM,
-        PLAYERHOOK_ON_GROUP_ROLL_REWARD_ITEM
+        PLAYERHOOK_ON_GROUP_ROLL_REWARD_ITEM,
+        PLAYERHOOK_ON_AFTER_STORE_OR_EQUIP_NEW_ITEM
     }) { }
 
     void OnPlayerLogin(Player* player) override
@@ -465,6 +467,19 @@ public:
     {
         if (GetConfig().onGroupRoll)
             RollPossibleEnchant(player, item);
+    }
+
+    void OnPlayerAfterStoreOrEquipNewItem(Player* player, uint32 /*vendorslot*/, Item* item, uint8 /*count*/, uint8 /*bag*/, uint8 /*slot*/, ItemTemplate const* /*pProto*/, Creature* /*pVendor*/, VendorItem const* /*crItem*/, bool /*bStore*/) override
+    {
+        Config const& cfg = GetConfig();
+        if (!cfg.enable || !cfg.onVendorPurchase || !player || !item)
+            return;
+
+        // No refunds while vendor purchases roll: a refund would make rerolls free.
+        if (item->IsRefundable())
+            item->SetNotRefundable(player);
+
+        RollPossibleEnchant(player, item);
     }
 };
 

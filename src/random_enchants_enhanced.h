@@ -47,6 +47,7 @@ namespace RandomEnchantsEnhanced
         bool onCreate = true;
         bool onQuestReward = true;
         bool onGroupRoll = true;
+        bool onVendorPurchase = false;
         bool announceEnchants = true;
         bool listEnchantNames = true;
         uint8 maxEnchants = MAX_RANDOM_ENCHANTS;

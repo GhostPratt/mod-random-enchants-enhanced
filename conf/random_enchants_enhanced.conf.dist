@@ -60,6 +60,18 @@ RandomEnchants.OnQuestReward = 1
 RandomEnchants.OnGroupRoll = 1
 
 #
+#    RandomEnchants.OnVendorPurchase
+#        Description: Roll for random enchants on weapons and armor bought from vendors,
+#                     whatever the currency (gold, emblems or tokens, honor, arena points).
+#                     While this is on, EVERY vendor purchase becomes non-refundable, gear
+#                     or not, so a bad roll cannot be returned for a free reroll.
+#                     Bots buying from vendors are treated the same as players.
+#        Default:     0 (disabled)
+#
+
+RandomEnchants.OnVendorPurchase = 0
+
+#
 #    RandomEnchants.MaxEnchants
 #        Description: Maximum number of random enchants a single item can receive (1-5).
 #                     Cannot exceed the number of slots listed in RandomEnchants.Slots.
