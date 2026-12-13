@@ -8,6 +8,8 @@
 
 #include "random_enchants_enhanced.h"
 
+#include "AuctionHouseMgr.h"
+#include "CharacterCache.h"
 #include "DBCStores.h"
 #include "DatabaseEnv.h"
 #include "Log.h"
@@ -16,7 +18,9 @@
 #include "Tokenize.h"
 
 #include <algorithm>
+#include <mutex>
 #include <unordered_map>
+#include <unordered_set>
 
 namespace RandomEnchantsEnhanced
 {
@@ -26,6 +30,12 @@ namespace RandomEnchantsEnhanced
 
         // tier (1-5) -> candidate enchants
         std::unordered_map<uint8, std::vector<PoolEntry>> s_pool;
+
+        // Low GUIDs of items won at auction that roll when taken from mail.
+        // The take hook can run on several map threads at once (bot mail
+        // takes), so every access goes through s_pendingLock.
+        std::mutex s_pendingLock;
+        std::unordered_set<ObjectGuid::LowType> s_pending;
 
         constexpr uint8 MIN_TIER = 1;
         constexpr uint8 MAX_TIER = 5;
@@ -50,6 +60,43 @@ namespace RandomEnchantsEnhanced
                 out += std::to_string(uint32(slots[i]));
             }
             return out;
+        }
+
+        // Parses a comma separated list of ids (character GUIDs or account ids).
+        // 0 is skipped: it is AH Bot Plus's "none" value and never a real id.
+        void ParseIdList(std::string_view key, std::string const& value, std::unordered_set<uint32>& out)
+        {
+            for (std::string_view token : Acore::Tokenize(value, ',', false))
+            {
+                while (!token.empty() && (token.front() == ' ' || token.front() == '\t'))
+                    token.remove_prefix(1);
+                while (!token.empty() && (token.back() == ' ' || token.back() == '\t'))
+                    token.remove_suffix(1);
+
+                if (token.empty())
+                    continue;
+
+                Optional<uint32> id = Acore::StringTo<uint32>(token);
+                if (!id)
+                {
+                    LOG_ERROR("module", "{} contains invalid entry '{}', ignoring it.", key, token);
+                    continue;
+                }
+
+                if (*id)
+                    out.insert(*id);
+            }
+        }
+
+        // Mirrors the item checks in RollPossibleEnchant: only weapons and
+        // armor of a recognised quality are enchanted.
+        bool IsEnchantableTemplate(ItemTemplate const* proto)
+        {
+            if (!proto)
+                return false;
+            if (proto->Quality < ITEM_QUALITY_NORMAL || proto->Quality > ITEM_QUALITY_LEGENDARY)
+                return false;
+            return proto->Class == ITEM_CLASS_WEAPON || proto->Class == ITEM_CLASS_ARMOR;
         }
 
         std::string GetItemName(Player* player, Item* item)
@@ -122,6 +169,7 @@ namespace RandomEnchantsEnhanced
         cfg.onQuestReward   = sConfigMgr->GetOption<bool>("RandomEnchants.OnQuestReward", true);
         cfg.onGroupRoll     = sConfigMgr->GetOption<bool>("RandomEnchants.OnGroupRoll", true);
         cfg.onVendorPurchase = sConfigMgr->GetOption<bool>("RandomEnchants.OnVendorPurchase", false);
+        cfg.onAuctionPurchase = sConfigMgr->GetOption<bool>("RandomEnchants.OnAuctionPurchase", false);
         cfg.announceEnchants = sConfigMgr->GetOption<bool>("RandomEnchants.AnnounceEnchants", true);
         cfg.listEnchantNames = sConfigMgr->GetOption<bool>("RandomEnchants.ListEnchantNames", true);
 
@@ -186,10 +234,17 @@ namespace RandomEnchantsEnhanced
             cfg.maxEnchants = slotCount;
         }
 
+        // Allowed auction sellers: the AH Bot Plus characters plus the module's own lists.
+        // AuctionHouseBot.GUIDs is read quietly, mod-ah-bot-plus may not be installed.
+        ParseIdList("RandomEnchants.AuctionSellerGUIDs", sConfigMgr->GetOption<std::string>("RandomEnchants.AuctionSellerGUIDs", ""), cfg.auctionSellerGuids);
+        ParseIdList("AuctionHouseBot.GUIDs", sConfigMgr->GetOption<std::string>("AuctionHouseBot.GUIDs", "", false), cfg.auctionSellerGuids);
+        ParseIdList("RandomEnchants.AuctionSellerAccounts", sConfigMgr->GetOption<std::string>("RandomEnchants.AuctionSellerAccounts", ""), cfg.auctionSellerAccounts);
+
         s_config = cfg;
 
-        LOG_INFO("module", "RandomEnchants: enabled={}, maxEnchants={}, slots=[{}]",
-            cfg.enable, cfg.maxEnchants, SlotList(cfg.slots, cfg.maxEnchants));
+        LOG_INFO("module", "RandomEnchants: enabled={}, maxEnchants={}, slots=[{}], auctionPurchase={}, auctionSellers={} characters / {} accounts",
+            cfg.enable, cfg.maxEnchants, SlotList(cfg.slots, cfg.maxEnchants),
+            cfg.onAuctionPurchase, cfg.auctionSellerGuids.size(), cfg.auctionSellerAccounts.size());
     }
 
     void LoadEnchantPool()
@@ -248,6 +303,66 @@ namespace RandomEnchantsEnhanced
         } while (result->NextRow());
 
         LOG_INFO("module", ">> Loaded {} random enchantments ({} skipped) in {} ms", count, skipped, GetMSTimeDiffToNow(oldMSTime));
+    }
+
+    void LoadPendingAuctionItems()
+    {
+        // Drop marks whose item is no longer in any mail: already taken, mail
+        // expired or deleted, character deleted. Runs whatever the settings
+        // are, so marks still in the mail survive while the source is off.
+        CharacterDatabase.DirectExecute("DELETE p FROM `mod_random_enchants_pending` p LEFT JOIN `mail_items` mi ON mi.item_guid = p.item_guid WHERE mi.item_guid IS NULL");
+
+        QueryResult result = CharacterDatabase.Query("SELECT `item_guid` FROM `mod_random_enchants_pending`");
+
+        uint32 count = 0;
+        {
+            std::lock_guard<std::mutex> guard(s_pendingLock);
+            s_pending.clear();
+
+            if (result)
+            {
+                do
+                {
+                    s_pending.insert(result->Fetch()[0].Get<uint32>());
+                    ++count;
+                } while (result->NextRow());
+            }
+        }
+
+        LOG_INFO("module", ">> Loaded {} pending auction enchant rolls", count);
+    }
+
+    bool IsAllowedAuctionSeller(ObjectGuid owner)
+    {
+        Config const& cfg = GetConfig();
+
+        if (cfg.auctionSellerGuids.count(owner.GetCounter()))
+            return true;
+
+        if (cfg.auctionSellerAccounts.empty())
+            return false;
+
+        // Works for offline owners too.
+        uint32 accountId = sCharacterCache->GetCharacterAccountIdByGuid(owner);
+        return accountId && cfg.auctionSellerAccounts.count(accountId);
+    }
+
+    void MarkPendingAuctionItem(ObjectGuid::LowType itemGuid)
+    {
+        {
+            std::lock_guard<std::mutex> guard(s_pendingLock);
+            s_pending.insert(itemGuid);
+        }
+
+        // Synchronous on purpose: the core commits the won mail only after the
+        // hook returns, so the row always reaches the DB before the mail does.
+        CharacterDatabase.DirectExecute("INSERT IGNORE INTO `mod_random_enchants_pending` (`item_guid`) VALUES ({})", itemGuid);
+    }
+
+    bool TakePendingAuctionItem(ObjectGuid::LowType itemGuid)
+    {
+        std::lock_guard<std::mutex> guard(s_pendingLock);
+        return s_pending.erase(itemGuid) > 0;
     }
 
     uint8 RollTier(uint32 itemQuality)
@@ -423,6 +538,36 @@ public:
     void OnStartup() override
     {
         LoadEnchantPool();
+        // Not on reload: that must not reset marks for items still in transit.
+        LoadPendingAuctionItems();
+    }
+};
+
+class RandomEnchantsEnhancedAuction : public AuctionHouseScript
+{
+public:
+    RandomEnchantsEnhancedAuction() : AuctionHouseScript("RandomEnchantsEnhancedAuction", {
+        AUCTIONHOUSEHOOK_ON_BEFORE_AUCTIONHOUSEMGR_SEND_AUCTION_WON_MAIL
+    }) { }
+
+    // Only marks the item. It rolls when the buyer takes it out of the mailbox.
+    void OnBeforeAuctionHouseMgrSendAuctionWonMail(AuctionHouseMgr* /*auctionHouseMgr*/, AuctionEntry* auction, Player* /*bidder*/, uint32& /*bidder_accId*/, bool& /*sendNotification*/, bool& /*updateAchievementCriteria*/, bool& /*sendMail*/) override
+    {
+        Config const& cfg = GetConfig();
+        if (!cfg.enable || !cfg.onAuctionPurchase || !auction)
+            return;
+
+        Item* item = sAuctionMgr->GetAItem(auction->item_guid);
+        if (!item)
+            return;
+
+        if (!IsEnchantableTemplate(item->GetTemplate()))
+            return;
+
+        if (!IsAllowedAuctionSeller(auction->owner))
+            return;
+
+        MarkPendingAuctionItem(item->GetGUID().GetCounter());
     }
 };
 
@@ -435,7 +580,8 @@ public:
         PLAYERHOOK_ON_CREATE_ITEM,
         PLAYERHOOK_ON_QUEST_REWARD_ITEM,
         PLAYERHOOK_ON_GROUP_ROLL_REWARD_ITEM,
-        PLAYERHOOK_ON_AFTER_STORE_OR_EQUIP_NEW_ITEM
+        PLAYERHOOK_ON_AFTER_STORE_OR_EQUIP_NEW_ITEM,
+        PLAYERHOOK_ON_AFTER_TAKE_ITEM_FROM_MAIL
     }) { }
 
     void OnPlayerLogin(Player* player) override
@@ -481,10 +627,36 @@ public:
 
         RollPossibleEnchant(player, item);
     }
+
+    void OnPlayerAfterTakeItemFromMail(Player* player, Item* item, uint32 /*count*/) override
+    {
+        if (!item)
+            return;
+
+        ObjectGuid::LowType guid = item->GetGUID().GetCounter();
+
+        // The mark is removed whatever the settings are; the item only rolls
+        // when the source is on.
+        if (!TakePendingAuctionItem(guid))
+            return;
+
+        Config const& cfg = GetConfig();
+        if (cfg.enable && cfg.onAuctionPurchase && player)
+            RollPossibleEnchant(player, item);
+
+        // The core has already committed the inventory, so the rolled item is
+        // saved here, together with the row delete: a crash cannot leave the
+        // row gone and the enchants unsaved.
+        CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
+        trans->Append("DELETE FROM `mod_random_enchants_pending` WHERE `item_guid` = {}", guid);
+        item->SaveToDB(trans);
+        CharacterDatabase.CommitTransaction(trans);
+    }
 };
 
 void AddRandomEnchantsEnhancedScripts()
 {
     new RandomEnchantsEnhancedWorld();
     new RandomEnchantsEnhancedPlayer();
+    new RandomEnchantsEnhancedAuction();
 }

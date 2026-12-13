@@ -72,6 +72,43 @@ RandomEnchants.OnGroupRoll = 1
 RandomEnchants.OnVendorPurchase = 0
 
 #
+#    RandomEnchants.OnAuctionPurchase
+#        Description: Roll for random enchants on weapons and armor won at the auction house
+#                     (buyout or winning bid), but only for items listed by an allowed seller.
+#                     The roll happens when the buyer takes the item out of the mailbox, not
+#                     when the auction is won.
+#                     The AH Bot Plus characters (AuctionHouseBot.GUIDs in mod_ahbot.conf)
+#                     always count as allowed sellers. More sellers can be added with the two
+#                     settings below.
+#                     An enchant already on the item may be overwritten.
+#                     Pending rolls are stored in the characters database table
+#                     mod_random_enchants_pending.
+#        Default:     0 (disabled)
+#
+
+RandomEnchants.OnAuctionPurchase = 0
+
+#
+#    RandomEnchants.AuctionSellerGUIDs
+#        Description: Comma separated character GUIDs whose auctions count as allowed sellers
+#                     for RandomEnchants.OnAuctionPurchase, on top of the AH Bot Plus
+#                     characters.
+#        Example:     "3,4"
+#        Default:     "" (none)
+#
+
+RandomEnchants.AuctionSellerGUIDs = ""
+
+#
+#    RandomEnchants.AuctionSellerAccounts
+#        Description: Comma separated account IDs. Auctions from any character on these
+#                     accounts count as allowed sellers for RandomEnchants.OnAuctionPurchase.
+#        Default:     "" (none)
+#
+
+RandomEnchants.AuctionSellerAccounts = ""
+
+#
 #    RandomEnchants.MaxEnchants
 #        Description: Maximum number of random enchants a single item can receive (1-5).
 #                     Cannot exceed the number of slots listed in RandomEnchants.Slots.

@@ -16,6 +16,7 @@ Whenever a player receives a weapon or armor piece (quality Common through Legen
 - a quest reward
 - a profession craft
 - a vendor purchase (off by default; makes every vendor purchase non-refundable, see below)
+- an auction house purchase from an allowed seller (off by default; rolls when the item is taken from the mailbox, see below)
 
 the module rolls for random enchantments. Each roll only happens if the previous one succeeded,
 so an item can end up with 0 to 5 enchants. The item's quality decides which tier of enchant is
@@ -68,6 +69,9 @@ existing `random_enchants.conf` from the original module can be reused as a star
 | `AnnounceOnLogin` / `OnLoginMessage` | 1 | Login message |
 | `OnLoot`, `OnCreate`, `OnQuestReward`, `OnGroupRoll` | 1 | Which item sources roll for enchants |
 | `OnVendorPurchase` | 0 | Roll on weapons and armor bought from vendors (any currency). Makes every vendor purchase non-refundable |
+| `OnAuctionPurchase` | 0 | Roll on weapons and armor won at auction from an allowed seller, when taken from mail |
+| `AuctionSellerGUIDs` | empty | Extra allowed seller characters, comma-separated GUIDs |
+| `AuctionSellerAccounts` | empty | Extra allowed seller accounts, comma-separated IDs |
 | `MaxEnchants` | 5 | Upper limit of enchants per item (1-5) |
 | `EnchantChance1`..`EnchantChance5` | 70, 65, 60, 50, 40 | Percent chance for the Nth enchant, rolled only if the previous one landed |
 | `Slots` | `0,1,5,7,8` | Enchantment slots to fill, in order |
@@ -84,12 +88,44 @@ lands. Items bought for gold alone are never refundable in the core anyway.
 
 Buyback never rolls. Bots that buy from vendors roll the same way as players.
 
+### Auction purchases
+
+While `OnAuctionPurchase` is on, weapons and armor won at the auction house roll, but only when
+an **allowed seller** listed them. Allowed sellers are:
+
+- the AH Bot Plus characters (`AuctionHouseBot.GUIDs` of
+  [mod-ah-bot-plus](https://github.com/NathanHandley/mod-ah-bot-plus)), always included when
+  that module is installed
+- the characters in `AuctionSellerGUIDs`
+- every character on the accounts in `AuctionSellerAccounts`
+
+Items other players sell never roll.
+
+The item is marked when the auction is won (buyout or winning bid, also while the buyer is
+offline) and rolls when the buyer takes it out of the mailbox. In the listing and in the mail
+it is still the plain item.
+
+Each win rolls once. Mailing the item on does not roll it again. If an allowed seller lists it
+again and it is won again, it rolls again.
+
+Any enchant already on the item in a slot the module fills (for example a profession enchant in
+slot 0) may be overwritten.
+
+Taking a marked item while the setting is off removes the mark without rolling. Marks still in
+the mail are kept, and roll if the setting is on again by the time the item is taken.
+
+Pending rolls live in the characters database table `mod_random_enchants_pending`
+(`data/sql/db-characters/base/`), applied by the DB updater. At startup, rows whose item is no
+longer in any mail are deleted.
+
 ## Installation
 
 1. Clone this module into the `modules` directory of your AzerothCore source:
    `git clone https://github.com/<you>/mod-random-enchants-enhanced.git`
 2. Re-run cmake and build. The `item_enchantment_random_tiers` table is created and filled by
    the DB updater on the next worldserver start (or import `data/sql/db-world/base/*.sql` by hand).
+   The characters table `mod_random_enchants_pending` is created by the updater too (or import
+   `data/sql/db-characters/base/*.sql` by hand).
 3. Copy `conf/random_enchants_enhanced.conf.dist` to your config directory as
    `random_enchants_enhanced.conf` and adjust as needed.
 

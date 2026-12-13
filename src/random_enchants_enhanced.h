@@ -17,6 +17,7 @@
 
 #include <array>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 namespace RandomEnchantsEnhanced
@@ -48,6 +49,7 @@ namespace RandomEnchantsEnhanced
         bool onQuestReward = true;
         bool onGroupRoll = true;
         bool onVendorPurchase = false;
+        bool onAuctionPurchase = false;
         bool announceEnchants = true;
         bool listEnchantNames = true;
         uint8 maxEnchants = MAX_RANDOM_ENCHANTS;
@@ -55,11 +57,21 @@ namespace RandomEnchantsEnhanced
         std::array<EnchantmentSlot, MAX_RANDOM_ENCHANTS> slots = {
             PERM_ENCHANTMENT_SLOT, TEMP_ENCHANTMENT_SLOT, BONUS_ENCHANTMENT_SLOT,
             PROP_ENCHANTMENT_SLOT_0, PROP_ENCHANTMENT_SLOT_1 };
+        // Auction sellers whose items roll when won (OnAuctionPurchase).
+        std::unordered_set<uint32> auctionSellerGuids;    // character low GUIDs (AH Bot Plus + AuctionSellerGUIDs)
+        std::unordered_set<uint32> auctionSellerAccounts; // account ids
     };
 
     Config& GetConfig();
     void LoadConfig();
     void LoadEnchantPool();
+
+    // Items won at auction from an allowed seller, waiting to be taken from mail.
+    void LoadPendingAuctionItems();
+    [[nodiscard]] bool IsAllowedAuctionSeller(ObjectGuid owner);
+    void MarkPendingAuctionItem(ObjectGuid::LowType itemGuid);
+    // Removes the in-memory mark and returns whether there was one.
+    [[nodiscard]] bool TakePendingAuctionItem(ObjectGuid::LowType itemGuid);
 
     void RollPossibleEnchant(Player* player, Item* item);
     [[nodiscard]] uint32 GetRandEnchantment(Item* item, std::vector<uint32> const& alreadyChosen);
