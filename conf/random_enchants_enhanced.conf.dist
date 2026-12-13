@@ -109,6 +109,23 @@ RandomEnchants.AuctionSellerGUIDs = ""
 RandomEnchants.AuctionSellerAccounts = ""
 
 #
+#    RandomEnchants.OnLevelUpReward
+#        Description: Roll for random enchants on weapon and armor rewards from mod-levelup
+#                     (the random item given on each level change), and on nothing else.
+#                     This covers rewards that land in the bags and rewards mod-levelup mails
+#                     because the bags are full. A mailed reward is rolled before it is
+#                     mailed.
+#                     Bots' rewards roll too.
+#                     Needs mod-levelup built in the same source tree. Without it, this
+#                     setting does nothing.
+#                     The usual eligibility, chances, slots and announcements apply. Mailed
+#                     rewards are not announced.
+#        Default:     0 (disabled)
+#
+
+RandomEnchants.OnLevelUpReward = 0
+
+#
 #    RandomEnchants.MaxEnchants
 #        Description: Maximum number of random enchants a single item can receive (1-5).
 #                     Cannot exceed the number of slots listed in RandomEnchants.Slots.

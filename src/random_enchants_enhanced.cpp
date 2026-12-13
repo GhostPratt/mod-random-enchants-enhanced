@@ -170,6 +170,7 @@ namespace RandomEnchantsEnhanced
         cfg.onGroupRoll     = sConfigMgr->GetOption<bool>("RandomEnchants.OnGroupRoll", true);
         cfg.onVendorPurchase = sConfigMgr->GetOption<bool>("RandomEnchants.OnVendorPurchase", false);
         cfg.onAuctionPurchase = sConfigMgr->GetOption<bool>("RandomEnchants.OnAuctionPurchase", false);
+        cfg.onLevelUpReward = sConfigMgr->GetOption<bool>("RandomEnchants.OnLevelUpReward", false);
         cfg.announceEnchants = sConfigMgr->GetOption<bool>("RandomEnchants.AnnounceEnchants", true);
         cfg.listEnchantNames = sConfigMgr->GetOption<bool>("RandomEnchants.ListEnchantNames", true);
 
@@ -242,8 +243,8 @@ namespace RandomEnchantsEnhanced
 
         s_config = cfg;
 
-        LOG_INFO("module", "RandomEnchants: enabled={}, maxEnchants={}, slots=[{}], auctionPurchase={}, auctionSellers={} characters / {} accounts",
-            cfg.enable, cfg.maxEnchants, SlotList(cfg.slots, cfg.maxEnchants),
+        LOG_INFO("module", "RandomEnchants: enabled={}, maxEnchants={}, slots=[{}], levelUpReward={}, auctionPurchase={}, auctionSellers={} characters / {} accounts",
+            cfg.enable, cfg.maxEnchants, SlotList(cfg.slots, cfg.maxEnchants), cfg.onLevelUpReward,
             cfg.onAuctionPurchase, cfg.auctionSellerGuids.size(), cfg.auctionSellerAccounts.size());
     }
 
@@ -453,6 +454,85 @@ namespace RandomEnchantsEnhanced
         return candidates[urand(0, uint32(candidates.size()) - 1)];
     }
 
+    namespace
+    {
+        // The roll itself. `stored` says whether the item is in the player's
+        // inventory; `announce` allows the chat lines (still under AnnounceEnchants).
+        void RollEnchants(Player* player, Item* item, bool stored, bool announce)
+        {
+            Config const& cfg = s_config;
+
+            ItemTemplate const* proto = item->GetTemplate();
+            if (!proto)
+                return;
+
+            // Only weapons and armor of a recognised quality are enchanted.
+            if (proto->Quality < ITEM_QUALITY_NORMAL || proto->Quality > ITEM_QUALITY_LEGENDARY)
+                return;
+            if (proto->Class != ITEM_CLASS_WEAPON && proto->Class != ITEM_CLASS_ARMOR)
+                return;
+
+            std::vector<uint32> chosen;
+            std::vector<EnchantmentSlot> usedSlots;
+            std::vector<std::pair<EnchantmentSlot, uint32>> applied;
+
+            for (uint8 i = 0; i < cfg.maxEnchants; ++i)
+            {
+                // Each additional enchant is only rolled when the previous one landed.
+                if (rand_chance() >= cfg.chance[i])
+                    break;
+
+                EnchantmentSlot slot = ResolveSlot(item, cfg.slots[i], usedSlots);
+                if (slot == MAX_ENCHANTMENT_SLOT)
+                    break;
+
+                uint32 enchantId = GetRandEnchantment(item, chosen);
+                if (!enchantId)
+                    break;
+
+                chosen.push_back(enchantId);
+                usedSlots.push_back(slot);
+
+                if (stored)
+                {
+                    player->ApplyEnchantment(item, slot, false);
+                    item->SetEnchantment(slot, enchantId, 0, 0);
+                    player->ApplyEnchantment(item, slot, true);
+                }
+                else
+                {
+                    // An item that is not stored counts as equipped (m_slot is 0), so
+                    // ApplyEnchantment would put the enchant's stats on the player, and
+                    // SetEnchantment would queue the item for the inventory save and
+                    // send an enchant log for an item the client does not have. Write
+                    // the fields SetEnchantment writes and nothing else. The item is
+                    // ITEM_NEW, so the caller's SaveToDB stores them.
+                    uint16 base = ITEM_FIELD_ENCHANTMENT_1_1 + slot * MAX_ENCHANTMENT_OFFSET;
+                    item->SetUInt32Value(base + ENCHANTMENT_ID_OFFSET, enchantId);
+                    item->SetUInt32Value(base + ENCHANTMENT_DURATION_OFFSET, 0);
+                    item->SetUInt32Value(base + ENCHANTMENT_CHARGES_OFFSET, 0);
+                }
+
+                applied.emplace_back(slot, enchantId);
+            }
+
+            if (applied.empty() || !announce || !cfg.announceEnchants)
+                return;
+
+            ChatHandler handler(player->GetSession());
+            std::string itemName = GetItemName(player, item);
+
+            if (applied.size() == 1)
+                handler.PSendSysMessage("Newly acquired |cffFF0000{}|r has received |cffFF0000 1 |rrandom enchantment!", itemName);
+            else
+                handler.PSendSysMessage("Newly acquired |cffFF0000{}|r has received |cffFF0000 {} |rrandom enchantments!", itemName, applied.size());
+
+            if (cfg.listEnchantNames)
+                for (auto const& [slot, enchantId] : applied)
+                    handler.PSendSysMessage("  |cff00FF00{}|r", GetEnchantName(player, enchantId));
+        }
+    }
+
     void RollPossibleEnchant(Player* player, Item* item)
     {
         Config const& cfg = s_config;
@@ -463,58 +543,32 @@ namespace RandomEnchantsEnhanced
         if (!player || !item || !item->IsInWorld())
             return;
 
-        ItemTemplate const* proto = item->GetTemplate();
-        if (!proto)
+        RollEnchants(player, item, true, true);
+    }
+
+    void RollLevelUpReward(Player* player, Item* item, bool announce)
+    {
+        Config const& cfg = s_config;
+
+        if (!cfg.enable || !cfg.onLevelUpReward || !player || !item)
             return;
 
-        // Only weapons and armor of a recognised quality are enchanted.
-        if (proto->Quality < ITEM_QUALITY_NORMAL || proto->Quality > ITEM_QUALITY_LEGENDARY)
-            return;
-        if (proto->Class != ITEM_CLASS_WEAPON && proto->Class != ITEM_CLASS_ARMOR)
-            return;
-
-        std::vector<uint32> chosen;
-        std::vector<EnchantmentSlot> usedSlots;
-        std::vector<std::pair<EnchantmentSlot, uint32>> applied;
-
-        for (uint8 i = 0; i < cfg.maxEnchants; ++i)
+        // The reward is in the bags.
+        if (item->IsInWorld())
         {
-            // Each additional enchant is only rolled when the previous one landed.
-            if (rand_chance() >= cfg.chance[i])
-                break;
-
-            EnchantmentSlot slot = ResolveSlot(item, cfg.slots[i], usedSlots);
-            if (slot == MAX_ENCHANTMENT_SLOT)
-                break;
-
-            uint32 enchantId = GetRandEnchantment(item, chosen);
-            if (!enchantId)
-                break;
-
-            chosen.push_back(enchantId);
-            usedSlots.push_back(slot);
-
-            player->ApplyEnchantment(item, slot, false);
-            item->SetEnchantment(slot, enchantId, 0, 0);
-            player->ApplyEnchantment(item, slot, true);
-
-            applied.emplace_back(slot, enchantId);
+            RollEnchants(player, item, true, announce);
+            return;
         }
 
-        if (applied.empty() || !cfg.announceEnchants)
+        // Stored but not in world: skipped, as for every other source.
+        if (player->GetItemByGuid(item->GetGUID()))
             return;
 
-        ChatHandler handler(player->GetSession());
-        std::string itemName = GetItemName(player, item);
+        if (item->GetOwnerGUID() != player->GetGUID())
+            return;
 
-        if (applied.size() == 1)
-            handler.PSendSysMessage("Newly acquired |cffFF0000{}|r has received |cffFF0000 1 |rrandom enchantment!", itemName);
-        else
-            handler.PSendSysMessage("Newly acquired |cffFF0000{}|r has received |cffFF0000 {} |rrandom enchantments!", itemName, applied.size());
-
-        if (cfg.listEnchantNames)
-            for (auto const& [slot, enchantId] : applied)
-                handler.PSendSysMessage("  |cff00FF00{}|r", GetEnchantName(player, enchantId));
+        // Created but not stored: the reward is about to be mailed.
+        RollEnchants(player, item, false, announce);
     }
 }
 
