@@ -701,6 +701,15 @@ public:
         // The core has already committed the inventory, so the rolled item is
         // saved here, together with the row delete: a crash cannot leave the
         // row gone and the enchants unsaved.
+        //
+        // Rolling put the item on the player's item save queue, and SaveToDB
+        // resets the item's queue position without unqueuing it. The stale
+        // entry would outlive the item if it is mailed on to an offline
+        // character before the next inventory save, and that save would then
+        // read freed memory. So the item is unqueued first.
+        if (player)
+            item->RemoveFromUpdateQueueOf(player);
+
         CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
         trans->Append("DELETE FROM `mod_random_enchants_pending` WHERE `item_guid` = {}", guid);
         item->SaveToDB(trans);
